@@ -1,5 +1,5 @@
 /* Sistema Solar 3D — service worker (app-shell + CDN cache para uso offline) */
-const CACHE = 'sistema-solar-v3';
+const CACHE = 'sistema-solar-v4';
 const ASSETS = [
   'index.html',
   'sistema-solar.webmanifest',

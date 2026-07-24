@@ -641,14 +641,17 @@ function makeRingTexture(){
 const canvas=document.getElementById('scene');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
 renderer.outputColorSpace=THREE.SRGBColorSpace;
-renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.2;
 const scene=new THREE.Scene(); scene.background=new THREE.Color(0x030408);
 const camera=new THREE.PerspectiveCamera(55,1,0.1,30000);
 camera.position.set(0,26,64);
 const controls=new OrbitControls(camera,canvas);
 controls.enableDamping=true; controls.dampingFactor=0.06; controls.minDistance=1.2; controls.maxDistance=4000;
-scene.add(new THREE.AmbientLight(0x223344,0.55));
-const sunLight=new THREE.PointLight(0xfff2d8,3.2,0,1.2); scene.add(sunLight);
+scene.add(new THREE.AmbientLight(0x8fa8c4,0.5));
+/* decay 0: todos os planetas recebem a mesma luz do Sol, perto ou longe (legibilidade educativa) */
+const sunLight=new THREE.PointLight(0xfff2d8,2.6,0,0); scene.add(sunLight);
+/* luz fraca acompanhando a câmera para nunca ver um planeta totalmente preto */
+const camLight=new THREE.PointLight(0xbfd9ff,0.45,0,0); camera.add(camLight); scene.add(camera);
 
 const QUALITY={ low:{pr:0.75,stars:2600,ast:220,dust:250,clouds:false},
   medium:{pr:1,stars:5200,ast:550,dust:600,clouds:true},
@@ -850,8 +853,16 @@ function goTo(id){
   const target=new THREE.Vector3(); bodyWorldPos(id,target);
   const size = b.type==='belt' ? 6 : Math.max(b.curR,0.15);
   const dist = b.id==='sun' ? size*4.2 : size*4.6+0.8;
-  const dir=camera.position.clone().sub(target).normalize();
-  if(dir.lengthSq()<0.01) dir.set(0.4,0.35,1).normalize();
+  let dir;
+  if(b.id==='sun'||b.type==='belt'){
+    dir=camera.position.clone().sub(target).normalize();
+    if(dir.lengthSq()<0.01) dir.set(0.4,0.35,1).normalize();
+  } else {
+    /* chegar pelo lado iluminado: entre o Sol (origem) e o planeta, com leve desvio lateral cinematográfico */
+    const toSun=target.clone().multiplyScalar(-1).normalize();
+    const side=new THREE.Vector3(-toSun.z,0,toSun.x).multiplyScalar(0.5);
+    dir=toSun.add(side); dir.y=0.3; dir.normalize();
+  }
   dir.y=Math.max(dir.y,0.18);
   const endPos=target.clone().add(dir.normalize().multiplyScalar(dist));
   travel={t:0, dur:Math.max(1.2, 2.4/S.nav),
