@@ -1,5 +1,5 @@
 /* Sistema Solar 3D — service worker (app-shell + CDN cache para uso offline) */
-const CACHE = 'sistema-solar-v4';
+const CACHE = 'sistema-solar-v5';
 const ASSETS = [
   'index.html',
   'sistema-solar.webmanifest',
@@ -21,7 +21,10 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).catch(() => {}));
+  // cache:'reload' ignora o cache HTTP do navegador — garante versões novas dos assets
+  e.waitUntil(caches.open(CACHE).then(c =>
+    c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))
+  ).catch(() => {}));
   self.skipWaiting();
 });
 

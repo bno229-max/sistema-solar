@@ -625,6 +625,29 @@ function makeGlowTexture(color1,color2){
   x.fillStyle=g; x.fillRect(0,0,256,256);
   return new THREE.CanvasTexture(c);
 }
+function makeGalaxyTexture(seed,hue){
+  const [c,x]=texCanvas(512,512), r=rng(seed);
+  // núcleo brilhante
+  let g=x.createRadialGradient(256,256,0,256,256,90);
+  g.addColorStop(0,'rgba(255,244,220,0.95)'); g.addColorStop(0.4,`rgba(255,220,180,0.35)`); g.addColorStop(1,'rgba(0,0,0,0)');
+  x.fillStyle=g; x.fillRect(0,0,512,512);
+  // braços espirais (espiral logarítmica de pontos)
+  for(let arm=0;arm<2;arm++){
+    const off=arm*Math.PI;
+    for(let i=0;i<900;i++){
+      const tt=i/900*3.6*Math.PI;
+      const rad=8+Math.pow(tt,1.35)*13;
+      const jitter=(r()-0.5)*26*(0.3+tt/12);
+      const a=tt+off;
+      const px=256+Math.cos(a)*(rad+jitter), py=256+Math.sin(a)*(rad+jitter)*0.62;
+      const al=Math.max(0,0.5-tt*0.04)*(0.4+r()*0.6);
+      x.fillStyle= r()>0.85 ? `rgba(255,255,255,${al})` : `hsla(${hue},70%,75%,${al*0.8})`;
+      const s=r()*2.2+0.4;
+      x.fillRect(px,py,s,s);
+    }
+  }
+  const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace; return tex;
+}
 function makeRingTexture(){
   const [c,x]=texCanvas(512,64), r=rng(4242);
   for(let i=0;i<512;i++){
@@ -686,11 +709,13 @@ for(const b of BODIES){
     const baseTex=makeTexture(b.id);
     const rocky=['mercury','moon','mars'].includes(b.id);
     mesh=new THREE.Mesh(sphereGeo,new THREE.MeshStandardMaterial({map:baseTex,roughness:0.95,metalness:0,
-      bumpMap:rocky?baseTex:null,bumpScale:rocky?0.02:0}));
+      bumpMap:rocky?baseTex:null,bumpScale:rocky?0.02:0,
+      emissive:0xffffff,emissiveMap:baseTex,emissiveIntensity:0}));
   }
   tryRealTexture(`textures/${b.id}.jpg`,tex=>{
     mesh.material.map=tex;
     if(mesh.material.bumpMap) mesh.material.bumpMap=tex;
+    if(mesh.material.emissiveMap) mesh.material.emissiveMap=tex;
     mesh.material.needsUpdate=true;
   });
   if(b.id==='earth'){
@@ -740,11 +765,12 @@ const orbitLines={};
 }
 
 /* --- ambiente: estrelas, nebulosas, poeira --- */
-let starPts=null, starPts2=null, dustPts=null, nebulaGroup=null, beltMesh=null;
+let starPts=null, starPts2=null, dustPts=null, nebulaGroup=null, beltMesh=null, heroGroup=null;
 function buildEnvironment(){
   const q=Q();
   for(const o of [starPts,starPts2,dustPts,beltMesh]){ if(o){ o.geometry.dispose(); o.material.dispose(); scene.remove(o);} }
   if(nebulaGroup){ scene.remove(nebulaGroup); }
+  if(heroGroup){ scene.remove(heroGroup); }
   // estrelas (2 camadas: fixa + piscante)
   const starSprite=makeGlowTexture('rgba(255,255,255,1)','rgba(255,255,255,0.18)');
   const starTints=[[1,1,1],[0.72,0.82,1],[1,0.88,0.72],[0.85,0.92,1],[1,0.96,0.86]];
@@ -752,16 +778,29 @@ function buildEnvironment(){
     const g=new THREE.BufferGeometry(), p=new Float32Array(n*3), col=new Float32Array(n*3);
     for(let i=0;i<n;i++){ const v=new THREE.Vector3().randomDirection().multiplyScalar(1500+Math.random()*8000);
       p[i*3]=v.x; p[i*3+1]=v.y; p[i*3+2]=v.z;
-      const c=starTints[Math.floor(Math.random()*starTints.length)], br=0.55+Math.random()*0.45;
+      const c=starTints[Math.floor(Math.random()*starTints.length)], br=0.75+Math.random()*0.45;
       col[i*3]=c[0]*br; col[i*3+1]=c[1]*br; col[i*3+2]=c[2]*br; }
     g.setAttribute('position',new THREE.BufferAttribute(p,3));
     g.setAttribute('color',new THREE.BufferAttribute(col,3));
     return new THREE.Points(g,new THREE.PointsMaterial({map:starSprite,vertexColors:true,size,sizeAttenuation:true,
       transparent:true,opacity:op,depthWrite:false,blending:THREE.AdditiveBlending}));
   };
-  starPts=mkStars(Math.floor(q.stars*0.8),7,0.9);
-  starPts2=mkStars(Math.floor(q.stars*0.2),10,0.8); // camada piscante
+  starPts=mkStars(Math.floor(q.stars*0.8),9,1.0);
+  starPts2=mkStars(Math.floor(q.stars*0.2),13,0.9); // camada piscante
   scene.add(starPts,starPts2);
+  // estrelas de destaque: poucas, grandes e brilhantes, com halo
+  heroGroup=new THREE.Group();
+  const heroCols=['rgba(180,210,255,0.95)','rgba(255,255,255,0.95)','rgba(255,220,170,0.95)','rgba(160,255,240,0.95)'];
+  for(let i=0;i<26;i++){
+    const col=heroCols[i%heroCols.length];
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:makeGlowTexture(col,'rgba(120,160,255,0.10)'),
+      blending:THREE.AdditiveBlending,depthWrite:false,opacity:0.95}));
+    sp.position.copy(new THREE.Vector3().randomDirection().multiplyScalar(3000+Math.random()*5500));
+    sp.scale.setScalar(40+Math.random()*90);
+    sp.userData.tw=Math.random()*Math.PI*2;
+    heroGroup.add(sp);
+  }
+  scene.add(heroGroup);
   // nebulosas
   nebulaGroup=new THREE.Group();
   const nebCols=[['rgba(80,90,255,0.20)','rgba(40,40,160,0.05)'],['rgba(160,80,255,0.16)','rgba(80,30,160,0.04)'],['rgba(44,200,255,0.13)','rgba(20,80,160,0.04)']];
@@ -770,6 +809,16 @@ function buildEnvironment(){
     const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:makeGlowTexture(c1,c2),blending:THREE.AdditiveBlending,depthWrite:false,opacity:0.5}));
     sp.position.copy(new THREE.Vector3().randomDirection().multiplyScalar(4000+Math.random()*4000));
     sp.scale.setScalar(2200+Math.random()*2600);
+    nebulaGroup.add(sp);
+  }
+  // galáxias distantes (espirais procedurais)
+  const galHues=[210,265,190,330,45];
+  for(let i=0;i<5;i++){
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:makeGalaxyTexture(1000+i*97,galHues[i]),
+      blending:THREE.AdditiveBlending,depthWrite:false,opacity:0.55}));
+    sp.position.copy(new THREE.Vector3().randomDirection().multiplyScalar(6500+Math.random()*2800));
+    sp.scale.setScalar(700+Math.random()*1400);
+    sp.material.rotation=Math.random()*Math.PI*2;
     nebulaGroup.add(sp);
   }
   scene.add(nebulaGroup);
@@ -806,13 +855,15 @@ function buildBelt(){
 
 /* --- cometas & meteoros --- */
 const comets=[];
-for(let i=0;i<2;i++){
-  const head=new THREE.Sprite(new THREE.SpriteMaterial({map:makeGlowTexture('rgba(210,240,255,0.95)','rgba(120,190,255,0.25)'),blending:THREE.AdditiveBlending,depthWrite:false}));
-  head.scale.setScalar(1.5);
-  const tail=new THREE.Sprite(new THREE.SpriteMaterial({map:makeGlowTexture('rgba(150,210,255,0.45)','rgba(80,140,255,0.06)'),blending:THREE.AdditiveBlending,depthWrite:false,rotation:0}));
-  tail.scale.set(9,1.6,1);
-  const g=new THREE.Group(); g.add(head); g.add(tail); scene.add(g);
-  comets.push({g,head,tail,t:Math.random()*Math.PI*2,speed:0.018+i*0.012,a:55+i*38,b:26+i*18,phase:i*2.1});
+for(let i=0;i<3;i++){
+  const head=new THREE.Sprite(new THREE.SpriteMaterial({map:makeGlowTexture('rgba(230,248,255,1)','rgba(140,200,255,0.30)'),blending:THREE.AdditiveBlending,depthWrite:false}));
+  head.scale.setScalar(2.6);
+  const tail=new THREE.Sprite(new THREE.SpriteMaterial({map:makeGlowTexture('rgba(160,215,255,0.60)','rgba(80,140,255,0.05)'),blending:THREE.AdditiveBlending,depthWrite:false,rotation:0}));
+  tail.scale.set(20,2.8,1);
+  const tail2=new THREE.Sprite(new THREE.SpriteMaterial({map:makeGlowTexture('rgba(220,240,255,0.50)','rgba(150,190,255,0.04)'),blending:THREE.AdditiveBlending,depthWrite:false,rotation:0}));
+  tail2.scale.set(11,1.5,1);
+  const g=new THREE.Group(); g.add(head); g.add(tail); g.add(tail2); scene.add(g);
+  comets.push({g,head,tail,tail2,t:Math.random()*Math.PI*2,speed:0.016+i*0.010,a:48+i*30,b:24+i*15,phase:i*2.1});
 }
 let meteor=null, meteorTimer=4;
 function spawnMeteor(){
@@ -1037,6 +1088,7 @@ function applyLayers(){
   if(beltMesh) beltMesh.visible=S.layers.belt;
   if(starPts) starPts.visible=S.layers.stars;
   if(starPts2) starPts2.visible=S.layers.stars;
+  if(heroGroup) heroGroup.visible=S.layers.stars;
   if(nebulaGroup) nebulaGroup.visible=S.layers.nebulas;
   if(dustPts) dustPts.visible=S.layers.dust;
   distLine.visible=S.layers.distline && document.getElementById('sheetExplore').classList.contains('open');
@@ -1134,6 +1186,11 @@ function animate(){
     mesh.scale.setScalar(Math.max(b.curR,0.001));
     if(b.rotH){ mesh.rotation.y += dt*(23.93/Math.abs(b.rotH))*Math.sign(b.rotH)*0.35; }
     else if(b.id==='sun'){ mesh.rotation.y += dt*0.02; }
+    /* de longe, o planeta "auto-ilumina" para continuar visível e colorido */
+    if(b.id!=='sun'&&mesh.material.emissiveMap){
+      const d=camera.position.distanceTo(mesh.position);
+      mesh.material.emissiveIntensity=THREE.MathUtils.clamp((d-b.curR*12)/90,0,1)*0.55;
+    }
   }
   if(orbitLines.moon){ const ep=meshes.earth.position; orbitLines.moon.position.set(ep.x,0,ep.z); orbitLines.moon.scale.setScalar(byId('moon').curO); }
   if(cloudMesh) cloudMesh.rotation.y += dt*0.02;
@@ -1148,6 +1205,7 @@ function animate(){
 
   /* estrelas piscando */
   if(starPts2) starPts2.material.opacity=0.45+0.35*Math.sin(el*2.1);
+  if(heroGroup) for(const sp of heroGroup.children) sp.material.opacity=0.65+0.3*Math.sin(el*1.4+sp.userData.tw);
 
   /* cometas */
   for(const c of comets){
@@ -1155,8 +1213,10 @@ function animate(){
     const px=Math.cos(c.t+c.phase)*c.a, pz=Math.sin(c.t+c.phase)*c.b;
     c.g.position.set(px, Math.sin(c.t*0.7)*8, pz);
     const away=c.g.position.clone().normalize();
-    c.tail.position.copy(away.clone().multiplyScalar(4));
+    c.tail.position.copy(away.clone().multiplyScalar(9));
     c.tail.material.rotation=Math.atan2(-away.y,  -away.x);
+    c.tail2.position.copy(away.clone().multiplyScalar(5));
+    c.tail2.material.rotation=c.tail.material.rotation;
   }
   /* meteoros */
   meteorTimer-=dt;
